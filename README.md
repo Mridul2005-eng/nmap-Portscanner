@@ -79,6 +79,10 @@ This repository is based on the original project by [techtrainer20](https://gith
 
 This version includes modifications and updates made by Mridul Howlader while preserving credit to the original author.
 
+## License
+
+This project is distributed under the MIT License. See the [LICENSE](LICENSE) file for details.
+
 ## Disclaimer
 
 Use this tool only on hosts and networks you own or have explicit permission to scan. Unauthorized port scanning may be illegal in your jurisdiction.
