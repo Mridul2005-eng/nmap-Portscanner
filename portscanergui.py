@@ -11,10 +11,10 @@ from tkinter import ttk, messagebox, filedialog
 
 
 SCAN_PRESETS = {
-    "Top 1K": (1, 1024),
-    "Web Ports": (80, 8443),
-    "Remote Access": (20, 5901),
-    "Full Range": (1, 65535),
+    "Top 1K": list(range(1, 1025)),
+    "Web Ports": [80, 81, 88, 443, 591, 593, 8000, 8008, 8080, 8081, 8088, 8443, 8888],
+    "Remote Access": [20, 21, 22, 23, 3389, 5900, 5901],
+    "Full Range": list(range(1, 65536)),
     "Custom": None,
 }
 
@@ -36,15 +36,18 @@ COMMON_PORTS = {
 
 
 class PortScanner:
-    def __init__(self, target, start_port, end_port, timeout=0.5, max_workers=500):
+    def __init__(self, target, ports, timeout=0.5, max_workers=500):
         self.target = target
-        self.start_port = start_port
-        self.end_port = end_port
+        self.ports = sorted(set(ports))
+        if not self.ports:
+            raise ValueError("At least one port must be provided.")
+        self.start_port = self.ports[0]
+        self.end_port = self.ports[-1]
         self.timeout = timeout
         self.max_workers = max_workers
         self._stop_event = threading.Event()
 
-        self.total_ports = max(0, end_port - start_port + 1)
+        self.total_ports = len(self.ports)
         self.scanned_count = 0
         self.open_ports = []
         self._lock = threading.Lock()
@@ -80,7 +83,7 @@ class PortScanner:
     def run(self):
         futures = []
         with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            for port in range(self.start_port, self.end_port + 1):
+            for port in self.ports:
                 if self._stop_event.is_set():
                     break
                 futures.append(executor.submit(self._scan_port, port))
@@ -225,7 +228,11 @@ class ScannerGUI(tk.Tk):
         preset = SCAN_PRESETS.get(self.var_preset.get())
         is_custom = preset is None
         if not is_custom:
-            start_port, end_port = preset
+            # Temporarily unlock preset-controlled fields so the displayed
+            # values can be refreshed when switching between readonly presets.
+            self.ent_start.configure(state="normal")
+            self.ent_end.configure(state="normal")
+            start_port, end_port = min(preset), max(preset)
             self.ent_start.delete(0, tk.END)
             self.ent_start.insert(0, str(start_port))
             self.ent_end.delete(0, tk.END)
@@ -233,6 +240,16 @@ class ScannerGUI(tk.Tk):
         state = "normal" if is_custom else "readonly"
         self.ent_start.configure(state=state)
         self.ent_end.configure(state=state)
+
+    def get_ports_to_scan(self):
+        preset_name = self.var_preset.get()
+        preset_ports = SCAN_PRESETS.get(preset_name)
+        if preset_ports is not None:
+            return list(preset_ports), preset_name
+
+        start_port = int(self.ent_start.get().strip())
+        end_port = int(self.ent_end.get().strip())
+        return list(range(start_port, end_port + 1)), f"Custom ({start_port}-{end_port})"
 
     def start_scan(self):
         if self.scanner_thread and self.scanner_thread.is_alive():
@@ -259,7 +276,8 @@ class ScannerGUI(tk.Tk):
         timeout = 0.5
         max_threads = 500
 
-        self.scanner = PortScanner(target, start_port, end_port, timeout=timeout, max_workers=max_threads)
+        selected_ports, selection_label = self.get_ports_to_scan()
+        self.scanner = PortScanner(target, selected_ports, timeout=timeout, max_workers=max_threads)
         self.error_count = 0
         self.resolved_ip = ""
 
@@ -268,7 +286,9 @@ class ScannerGUI(tk.Tk):
             self.resolved_ip = self.scanner.resolve_target()
             self.clear_results()
             self.append_text(f"Target: {target} ({self.resolved_ip})\n")
-            self.append_text(f"Range: {start_port}-{end_port}\n\n")
+            self.append_text(f"Preset: {selection_label}\n")
+            self.append_text(f"Range: {self.scanner.start_port}-{self.scanner.end_port}\n")
+            self.append_text(f"Total ports queued: {self.scanner.total_ports}\n\n")
         except Exception as e:
             messagebox.showerror("Resolution Error", f"Failed to resolve target '{target}'.\n{e}")
             self.scanner = None
@@ -452,5 +472,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
